@@ -197,6 +197,8 @@ pub enum ErrorKind {
     Network,
     /// The panel answered with an error status or unreadable data.
     Server,
+    /// Cloudflare restricted the provider website for Terms of Service violations.
+    ProviderBlocked,
     /// The panel is behind a stablecoin payment gateway.
     PaymentRequired,
     /// The account is a plain M3U playlist; only live TV is available.

@@ -37,6 +37,7 @@ impl From<XtreamError> for BridgeError {
         let kind = match &err {
             XtreamError::Http(_) => ErrorKind::Network,
             XtreamError::Status { .. } | XtreamError::Decode { .. } => ErrorKind::Server,
+            XtreamError::ProviderBlocked => ErrorKind::ProviderBlocked,
             XtreamError::PaymentRequired(_) => ErrorKind::PaymentRequired,
             XtreamError::AuthFailed { .. } => ErrorKind::AuthFailed,
             XtreamError::InvalidHost { .. } => ErrorKind::InvalidHost,
@@ -91,5 +92,18 @@ impl From<RemuxError> for BridgeError {
         };
         // Upstream errors are built without the URL, which holds credentials.
         Self::new(kind, err.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn provider_blocked_has_a_distinct_wire_kind() {
+        let error = BridgeError::from(XtreamError::ProviderBlocked).into_body();
+        assert_eq!(error.kind, ErrorKind::ProviderBlocked);
+        let encoded = serde_json::to_value(error).expect("error body always serializes");
+        assert_eq!(encoded["kind"], "provider_blocked");
     }
 }

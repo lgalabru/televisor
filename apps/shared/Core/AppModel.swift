@@ -96,7 +96,7 @@ final class AppModel {
         case nil, .authFailed, .invalidHost, .invalidRequest, .notSignedIn:
             phase = .signedOut
         // `unsupported` only comes from remuxing; never from signing in.
-        case .network, .server, .paymentRequired, .liveOnly, .notFound, .storage, .unsupported:
+        case .network, .server, .providerBlocked, .paymentRequired, .liveOnly, .notFound, .storage, .unsupported:
             phase = .unreachable(lastFailure!)
         }
     }

@@ -27,6 +27,11 @@ pub enum XtreamError {
     #[error("HTTP request failed: {0}")]
     Http(reqwest::Error),
 
+    #[error(
+        "Cloudflare has restricted the provider website for Terms of Service violations. Contact your provider for a working server address."
+    )]
+    ProviderBlocked,
+
     #[error("Server returned HTTP {code}")]
     Status { code: u16 },
 
@@ -88,6 +93,56 @@ pub(crate) async fn payment_required(response: reqwest::Response) -> XtreamError
         www_authenticate.as_deref(),
         &body,
     )))
+}
+
+// Cloudflare's restriction page puts its explanation near the top. These
+// limits cover that page without retaining arbitrary server error bodies.
+const ERROR_BODY_BYTES_MAX: usize = 16 * 1024;
+const ERROR_BODY_CHUNKS_MAX: u32 = 64;
+const ERROR_BODY_TIMEOUT: Duration = Duration::from_secs(5);
+
+async fn status_error(mut response: reqwest::Response) -> XtreamError {
+    let code = response.status().as_u16();
+    assert!(!response.status().is_success());
+    let fallback = XtreamError::Status { code };
+    if code != 403 {
+        return fallback;
+    }
+    let is_cloudflare = response
+        .headers()
+        .get(reqwest::header::SERVER)
+        .is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"cloudflare"));
+    if !is_cloudflare {
+        return fallback;
+    }
+    let read = async {
+        let mut body = Vec::new();
+        for _ in 0..ERROR_BODY_CHUNKS_MAX {
+            match response.chunk().await {
+                Ok(Some(chunk)) => {
+                    let remaining = ERROR_BODY_BYTES_MAX - body.len();
+                    body.extend_from_slice(&chunk[..chunk.len().min(remaining)]);
+                    assert!(body.len() <= ERROR_BODY_BYTES_MAX);
+                    if body.len() == ERROR_BODY_BYTES_MAX {
+                        break;
+                    }
+                }
+                Ok(None) => break,
+                // The HTTP status remains useful when its body cannot be read.
+                Err(_) => return false,
+            }
+        }
+        let text = String::from_utf8_lossy(&body);
+        text.contains("Website Access Blocked")
+            && text.contains("Cloudflare has restricted access to this website")
+            && text.contains("violations.")
+            && (text.contains("Terms&nbsp;of&nbsp;Service") || text.contains("Terms of Service"))
+    };
+    match tokio::time::timeout(ERROR_BODY_TIMEOUT, read).await {
+        Ok(true) => XtreamError::ProviderBlocked,
+        // A slow or unrecognized error page keeps the original HTTP status.
+        Ok(false) | Err(_) => fallback,
+    }
 }
 
 /// Container extensions come from the panel and are occasionally missing,
@@ -358,9 +413,7 @@ impl XtreamClient {
             return Err(payment_required(response).await);
         }
         if !status.is_success() {
-            return Err(XtreamError::Status {
-                code: status.as_u16(),
-            });
+            return Err(status_error(response).await);
         }
         // Text first, then parse: panels return HTML error pages with HTTP
         // 200, and `.json()` would discard the evidence.
@@ -517,6 +570,43 @@ mod tests {
         assert!(matches!(err, XtreamError::Decode { .. }));
         assert!(!message.contains("hunter2"));
         assert!(!message.contains("secret-panel-state"));
+    }
+
+    #[tokio::test]
+    async fn provider_restriction_requires_status_server_and_specific_body() {
+        let restriction = "<h2>Website Access Blocked</h2>Cloudflare has restricted access to this website due to <a>Terms&nbsp;of&nbsp;Service</a> violations. hunter2 alice";
+        let oversized = format!("{}{}", "x".repeat(ERROR_BODY_BYTES_MAX), restriction);
+        let cases = [
+            (403, "cloudflare", restriction, true),
+            (403, "Cloudflare", restriction, true),
+            (403, "nginx", restriction, false),
+            (403, "cloudflare", "Forbidden hunter2", false),
+            (403, "cloudflare", "Website Access Blocked", false),
+            (403, "cloudflare", oversized.as_str(), false),
+            (512, "cloudflare", restriction, false),
+        ];
+        let mut server = mockito::Server::new_async().await;
+        for (status, server_header, body, is_blocked) in cases {
+            let mock = server
+                .mock("GET", "/player_api.php")
+                .match_query(mockito::Matcher::Any)
+                .with_status(status)
+                .with_header("server", server_header)
+                .with_body(body)
+                .create_async()
+                .await;
+            let error = client(&server.url()).account_info().await.unwrap_err();
+            assert_eq!(matches!(error, XtreamError::ProviderBlocked), is_blocked);
+            if !is_blocked {
+                assert!(matches!(error, XtreamError::Status { code } if code == status as u16));
+            }
+            let message = error.to_string();
+            assert!(!message.contains("hunter2"));
+            assert!(!message.contains("alice"));
+            assert!(!message.contains("<h2>"));
+            mock.assert_async().await;
+            mock.remove_async().await;
+        }
     }
 
     #[tokio::test]

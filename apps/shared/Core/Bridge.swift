@@ -123,6 +123,7 @@ struct BridgeError: Error, Decodable, Sendable, Equatable {
         case invalidHost = "invalid_host"
         case network
         case server
+        case providerBlocked = "provider_blocked"
         case paymentRequired = "payment_required"
         case liveOnly = "live_only"
         case notFound = "not_found"
@@ -134,12 +135,21 @@ struct BridgeError: Error, Decodable, Sendable, Equatable {
     /// English detail from Rust; secondary text only.
     let message: String
 
+    var systemImage: String {
+        switch kind {
+        case .providerBlocked: "hand.raised.slash"
+        case .network: "wifi.exclamationmark"
+        default: "exclamationmark.triangle"
+        }
+    }
+
     var title: String {
         switch kind {
         case .authFailed: "Sign-in Failed"
         case .invalidHost: "Check the Server Address"
         case .network: "Can’t Reach Your Provider"
         case .server: message.hasSuffix(".") ? "Can’t Play This" : "Your Provider Had a Problem"
+        case .providerBlocked: "Provider Website Blocked"
         case .paymentRequired: "Payment Required"
         case .liveOnly: "Live TV Only"
         case .notFound: "No Longer Available"
@@ -156,6 +166,7 @@ struct BridgeError: Error, Decodable, Sendable, Equatable {
         case .invalidHost: "Enter an address like panel.example.com:8080."
         case .network: "Check your internet connection and try again."
         case .server: message.hasSuffix(".") ? message : "The service didn’t answer properly. Try again in a moment."
+        case .providerBlocked: "Cloudflare has restricted your provider’s website for Terms of Service violations. Contact your provider for a working server address."
         case .paymentRequired: "This provider requires a payment before it will stream."
         case .liveOnly: "This account only includes live channels."
         case .notFound: "This title was removed by your provider."

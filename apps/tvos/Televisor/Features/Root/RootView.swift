@@ -16,7 +16,7 @@ struct RootView: View {
                 MessageView(
                     title: failure.title,
                     detail: failure.explanation,
-                    systemImage: "wifi.exclamationmark"
+                    systemImage: failure.systemImage
                 ) {
                     Task { await model.start() }
                 }
