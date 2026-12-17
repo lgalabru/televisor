@@ -113,8 +113,10 @@ final class AppModel {
         }
         CredentialStore.save(credentials)
         host = credentials.host
-        phase = .signedIn(overview)
+        // Load local shelves before exposing Home, so they never insert above
+        // content the viewer is already reading.
         await reloadPersonal()
+        phase = .signedIn(overview)
         #if DEBUG
         await playFromLaunchArguments()
         #endif

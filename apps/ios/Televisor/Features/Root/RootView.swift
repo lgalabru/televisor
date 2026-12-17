@@ -25,7 +25,6 @@ struct RootView: View {
                     .id(model.libraryGeneration)
             }
         }
-        .animation(.easeInOut(duration: 0.35), value: model.phase)
         .task { await model.start() }
         .fullScreenCover(isPresented: $model.isPlayerFullScreen) {
             if let player = model.player {

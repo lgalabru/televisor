@@ -109,12 +109,11 @@ private struct Caption: View {
                 .font(.callout)
                 .fontWeight(.medium)
                 .lineLimit(1)
-            if let detail {
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+            // Missing metadata still owns its line, matching loading cards.
+            Text(detail ?? " ")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
         }
         .frame(width: width, alignment: .leading)
     }

@@ -5,26 +5,39 @@ import SwiftUI
 struct HomeView: View {
     @Environment(AppModel.self) private var model
     @State private var sports = SportsToday()
+    @State private var liveCategories: [Category]?
 
     var body: some View {
         ScrollView(.vertical) {
             LazyVStack(alignment: .leading, spacing: Theme.shelfSpacing) {
                 Hero()
-                sportsToday
-                yourShows
-                continueWatching
-                favoriteChannels
-                RegionChannelsShelf()
-                favoriteMovies
-                recentChannels
-                CategoryShelf(library: .movies, category: nil, title: "New Movies", order: .recent)
-                CategoryShelf(library: .series, category: nil, title: "New Series", order: .recent)
+                if let liveCategories, sports.hasLoaded {
+                    sportsToday
+                    yourShows
+                    continueWatching
+                    favoriteChannels
+                    RegionChannelsShelf(categories: liveCategories)
+                    favoriteMovies
+                    recentChannels
+                    CategoryShelf(library: .movies, category: nil, title: "New Movies", order: .recent)
+                    CategoryShelf(library: .series, category: nil, title: "New Series", order: .recent)
+                } else {
+                    ShelfPlaceholder(title: "For You", kind: .wide)
+                    ShelfPlaceholder(title: "Your Channels", kind: .channel)
+                    ShelfPlaceholder(title: "New Movies", kind: .poster)
+                }
             }
             .padding(.bottom, 60)
         }
         .scrollClipDisabled()
         .background(Canvas())
-        .task { await model.reloadPersonal() }
+        .task(id: model.region) {
+            // Resolve optional rows before publishing the shelf order. A failed
+            // category lookup omits this optional row, without blocking Home.
+            let categories = (try? await Televisor.categories(.live)) ?? []
+            guard !Task.isCancelled else { return }
+            liveCategories = categories
+        }
         .task(id: model.region) { await sports.keepCurrent(region: model.region) }
     }
 
@@ -157,7 +170,19 @@ extension Entry {
 /// the viewer focuses on one.
 private struct Hero: View {
     @Environment(AppModel.self) private var model
-    @State private var slides: [Slide] = []
+    private enum Phase {
+        case loading
+        case ready([Slide])
+        case unavailable
+    }
+
+    @State private var phase: Phase = .loading
+    @ScaledMetric(relativeTo: .body) private var height = Theme.heroMinHeight
+
+    private var slides: [Slide] {
+        if case .ready(let slides) = phase { return slides }
+        return []
+    }
     @State private var index = 0
     @FocusState private var focusedButton: Int?
 
@@ -175,22 +200,52 @@ private struct Hero: View {
 
     var body: some View {
         Group {
-            if slides.isEmpty {
-                Color.clear.frame(height: 1)
-            } else {
-                let slide = slides[index]
-                caption(slide)
-                    .padding(.horizontal, Theme.contentInset)
-                    .padding(.bottom, 20)
-                    .frame(maxWidth: .infinity, minHeight: Theme.heroMinHeight, alignment: .bottomLeading)
-                    // The art is a background, so its bleed past the margins
-                    // never widens the text's layout.
-                    .background(alignment: .bottom) { art(slide) }
+            switch phase {
+            case .loading:
+                caption(Self.placeholder)
+                    .redacted(reason: .placeholder)
+                    .disabled(true)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            case .ready(let slides):
+                caption(slides[index])
+            case .unavailable:
+                MessageView(
+                    title: "Featured Movies Unavailable",
+                    detail: "You can still browse your library below.",
+                    systemImage: "film"
+                ) {
+                    Task { await load() }
+                }
+            }
+        }
+        .padding(.horizontal, Theme.contentInset)
+        .padding(.bottom, 20)
+        // The hero owns this space from its first frame, including failures.
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: height, alignment: .bottomLeading)
+        .background(alignment: .bottom) {
+            if case .ready(let slides) = phase {
+                art(slides[index])
             }
         }
         .task { await load() }
         .task(id: slides.count) { await rotate() }
     }
+
+    /// The real caption layout reserves the same text and control slots.
+    /// Redaction and disabled controls keep this sample out of interactions.
+    private static let placeholder = Slide(
+        item: Item(
+            library: .movies, id: 0, name: "Featured movie", image: nil, backdrop: nil,
+            rating: nil, genre: nil, addedAt: nil, ext: nil, hasArchive: false
+        ),
+        detail: MovieDetail(
+            plot: "A new story to discover. More about this movie is on its way.",
+            genre: "Movies", cast: nil, director: nil, durationSecs: 7200,
+            rating: nil, released: nil, poster: nil, backdrop: nil, trailer: nil
+        )
+    )
 
     private func art(_ slide: Slide) -> some View {
         Artwork(url: slide.detail.backdrop, title: "")
@@ -210,7 +265,12 @@ private struct Hero: View {
                 )
             }
             .padding(.horizontal, -Theme.bleed)
-            .ignoresSafeArea(edges: .top)
+            .ignoresSafeArea(edges: [.top, .horizontal])
+            #if os(iOS)
+            // The vertical tab bar is a sibling container on Duo, not part of
+            // this view's safe-area insets. Extend the art beneath that bar.
+            .backgroundExtensionEffect()
+            #endif
             .id(slide.id)
             .transition(.opacity)
     }
@@ -222,7 +282,7 @@ private struct Hero: View {
                 .foregroundStyle(Theme.accent)
             Text(slide.item.title.text)
                 .font(.system(size: Theme.heroTitleSize, weight: .bold))
-                .lineLimit(2)
+                .lineLimit(2, reservesSpace: true)
                 .minimumScaleFactor(0.6)
                 .frame(maxWidth: Theme.textMaxWidth, alignment: .leading)
             Text(Format.joined([
@@ -233,9 +293,12 @@ private struct Hero: View {
             ]))
             .font(.callout)
             .foregroundStyle(.secondary)
-            if let plot = slide.detail.plot {
-                Text(plot).font(.callout).lineLimit(2).frame(maxWidth: Theme.textMaxWidth, alignment: .leading)
-            }
+            .lineLimit(2, reservesSpace: true)
+            .frame(maxWidth: Theme.textMaxWidth, alignment: .leading)
+            Text(slide.detail.plot ?? "")
+                .font(.callout)
+                .lineLimit(2, reservesSpace: true)
+                .frame(maxWidth: Theme.textMaxWidth, alignment: .leading)
             HStack(spacing: 30) {
                 Button {
                     var request = slide.item.playRequest
@@ -259,9 +322,14 @@ private struct Hero: View {
     }
 
     private func load() async {
-        guard slides.isEmpty,
-              let page = try? await Televisor.browse(.movies, order: .recent, limit: Self.candidatesMax)
-        else { return }
+        guard slides.isEmpty else { return }
+        phase = .loading
+        // A failed feature never prevents browsing the rest of the library.
+        guard let page = try? await Televisor.browse(.movies, order: .recent, limit: Self.candidatesMax) else {
+            if !Task.isCancelled { phase = .unavailable }
+            return
+        }
+        precondition(page.items.count <= Int(Self.candidatesMax))
         let found = await withTaskGroup(of: Slide?.self) { group in
             for item in page.items {
                 group.addTask {
@@ -279,16 +347,25 @@ private struct Hero: View {
         }
         // Keep the panel's newest-first order, not completion order.
         let order = page.items.map(\.id)
-        slides = Array(
+        guard !Task.isCancelled else { return }
+        let slides = Array(
             found.sorted { order.firstIndex(of: $0.id)! < order.firstIndex(of: $1.id)! }
                 .prefix(Self.slidesMax)
         )
+        assert(slides.count <= Self.slidesMax)
+        index = 0
+        phase = slides.isEmpty ? .unavailable : .ready(slides)
     }
 
     private func rotate() async {
         guard slides.count > 1 else { return }
         while !Task.isCancelled {
-            try? await Task.sleep(for: Self.slideDuration)
+            do {
+                try await Task.sleep(for: Self.slideDuration)
+            } catch {
+                // Leaving Home cancels rotation, including its pending tick.
+                return
+            }
             // Never swap the movie out from under the viewer's focus.
             if focusedButton == nil {
                 withAnimation(.easeInOut(duration: 0.8)) {
@@ -303,7 +380,14 @@ private struct Hero: View {
 /// channels the viewer grew up with are on the first screen.
 private struct RegionChannelsShelf: View {
     @Environment(AppModel.self) private var model
-    @State private var category: Category?
+    let categories: [Category]
+
+    private var category: Category? {
+        let mine = categories.filter { Region.code(ofCategory: $0.name) == model.region }
+        // Panels call the main bouquet "GENERAL", "GÉNÉRAL" or "GENERALE".
+        return mine.first { $0.name.uppercased().contains("GÉNÉRAL") || $0.name.uppercased().contains("GENERAL") }
+            ?? mine.first
+    }
 
     var body: some View {
         Group {
@@ -316,13 +400,7 @@ private struct RegionChannelsShelf: View {
                 .id(category.id)
             }
         }
-        .task(id: model.region) {
-            guard let categories = try? await Televisor.categories(.live) else { return }
-            let mine = categories.filter { Region.code(ofCategory: $0.name) == model.region }
-            // Panels call the main bouquet "GENERAL", "GÉNÉRAL" or "GENERALE".
-            category = mine.first { $0.name.uppercased().contains("GÉNÉRAL") || $0.name.uppercased().contains("GENERAL") }
-                ?? mine.first
-        }
+
     }
 }
 

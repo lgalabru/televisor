@@ -85,18 +85,7 @@ struct CategoryShelf: View {
                     }
                 }
             } else if page == nil {
-                // Holds the row's height so the stack doesn't jump as rows land.
-                Shelf(title: title) {
-                    ForEach(0..<6, id: \.self) { _ in
-                        RoundedRectangle(cornerRadius: Theme.cornerRadius)
-                            .fill(Theme.raised)
-                            .frame(
-                                width: library == .live ? Theme.channelWidth : Theme.posterWidth,
-                                height: library == .live ? Theme.channelHeight : Theme.posterHeight
-                            )
-                    }
-                }
-                .redacted(reason: .placeholder)
+                ShelfPlaceholder(title: title, kind: library == .live ? .channel : .poster)
             }
         }
         .task {
