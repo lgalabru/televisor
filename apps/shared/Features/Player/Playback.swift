@@ -13,6 +13,10 @@ protocol PlaybackController: AnyObject {
     /// Yields once, when the stream finishes or fails, then ends.
     func outcomes() -> AsyncStream<PlaybackOutcome>
     func stop()
+    func togglePlayPause()
+    /// Moves `seconds` forward, or back when negative; live channels
+    /// don't move.
+    func skip(seconds: Int32)
 }
 
 /// Which engine plays a stream. AVFoundation is preferred: it brings the

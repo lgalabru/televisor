@@ -266,9 +266,10 @@ private struct Hero: View {
             }
             .padding(.horizontal, -Theme.bleed)
             .ignoresSafeArea(edges: [.top, .horizontal])
-            #if os(iOS)
-            // The vertical tab bar is a sibling container on Duo, not part of
-            // this view's safe-area insets. Extend the art beneath that bar.
+            #if !os(tvOS)
+            // The vertical tab bar (on Duo) and the sidebar (on the Mac)
+            // are sibling containers, not part of this view's safe-area
+            // insets. Extend the art beneath them.
             .backgroundExtensionEffect()
             #endif
             .id(slide.id)

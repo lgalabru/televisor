@@ -6,6 +6,9 @@ import AVFoundation
 @main
 struct TelevisorApp: App {
     @State private var model = AppModel()
+    #if os(macOS)
+    @NSApplicationDelegateAdaptor private var delegate: TelevisorAppDelegate
+    #endif
 
     init() {
         // Artwork has its own cache (ImagePipeline). URLCache is left to
@@ -26,6 +29,30 @@ struct TelevisorApp: App {
         #endif
     }
 
+    #if os(macOS)
+    /// One window: the app holds one session and one player, and a second
+    /// window would sign in again over the first.
+    var body: some Scene {
+        Window("Televisor", id: "main") {
+            RootView()
+                .environment(model)
+                .preferredColorScheme(.dark)
+        }
+        .defaultSize(width: 1440, height: 900)
+        .windowResizability(.contentMinSize)
+        .windowToolbarStyle(.unified)
+        .commands { TelevisorCommands(model: model) }
+
+        Settings {
+            SettingsView()
+                .environment(model)
+                // Fits the subscription, region and library sections
+                // without scrolling.
+                .frame(width: 520, height: 600)
+                .preferredColorScheme(.dark)
+        }
+    }
+    #else
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -33,4 +60,5 @@ struct TelevisorApp: App {
                 .preferredColorScheme(.dark)
         }
     }
+    #endif
 }

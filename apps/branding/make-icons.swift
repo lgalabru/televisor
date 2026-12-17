@@ -1,4 +1,4 @@
-// Render the app icons and the launch-screen logo of both apps from
+// Render the app icons and the launch-screen logo of every app from
 // `icon-source.png`.
 //
 //     swiftc -O apps/branding/make-icons.swift -o /tmp/make-icons
@@ -145,6 +145,44 @@ json([
     "info": info,
 ], "\(iosSet)/Contents.json")
 
+// macOS: the system draws no mask, so each size is the plate as a rounded
+// square on a transparent canvas, with its shadow, after Apple's Mac icon
+// grid: an 824-pixel plate with a 185-pixel corner radius, 100 pixels in
+// from every edge of a 1024 canvas.
+func macIcon(_ logo: CGImage, _ size: Int) -> CGImage {
+    let scale = Double(size) / 1024
+    let plate = CGRect(x: 100 * scale, y: 100 * scale, width: 824 * scale, height: 824 * scale)
+    let path = CGPath(roundedRect: plate, cornerWidth: 185.4 * scale, cornerHeight: 185.4 * scale, transform: nil)
+    let context = bitmap(size, size)
+    context.saveGState()
+    context.setShadow(
+        offset: CGSize(width: 0, height: -10 * scale), blur: 20 * scale,
+        color: CGColor(colorSpace: space, components: [0, 0, 0, 0.3])!
+    )
+    context.addPath(path)
+    context.setFillColor(CGColor(colorSpace: space, components: [0, 0, 0, 1])!)
+    context.fillPath()
+    context.restoreGState()
+    context.addPath(path)
+    context.clip()
+    context.translateBy(x: plate.minX, y: plate.minY)
+    let side = Int(plate.width.rounded())
+    drawPlate(context, side, side)
+    drawLogo(logo, context, side, side, share: 0.78, heightShare: 0.78)
+    return context.makeImage()!
+}
+
+let macSet = "\(apps)/macos/Televisor/Assets.xcassets/AppIcon.appiconset"
+var macImages: [[String: Any]] = []
+for points in [16, 32, 128, 256, 512] {
+    for scale in [1, 2] {
+        let file = scale == 1 ? "icon_\(points)x\(points).png" : "icon_\(points)x\(points)@2x.png"
+        write(macIcon(logo, points * scale), "\(macSet)/\(file)")
+        macImages.append(["filename": file, "idiom": "mac", "scale": "\(scale)x", "size": "\(points)x\(points)"])
+    }
+}
+json(["images": macImages, "info": info], "\(macSet)/Contents.json")
+
 // tvOS: layered icons for the Home Screen and the App Store, and the Top
 // Shelf banners. The logo stays inside the middle 68 percent, the area
 // tvOS never crops while tilting the icon.
@@ -195,9 +233,11 @@ shelf("Top Shelf Image Wide", sizes: [(1, 2320, 720), (2, 4640, 1440)])
 
 // The launch screen: the keyed logo on the app's canvas colour, used by the
 // system launch screen and by the app's own launch view, so the hand-over
-// between them is invisible. Same pixels, declared at 3x on iPhone (280
-// points wide) and 2x on Apple TV (420 points on a 1920-point screen).
-for (app, scale) in [("ios", 3), ("tvos", 2)] {
+// between them is invisible. Same pixels, declared at 3x on iPhone and the
+// Mac (280 points wide) and 2x on Apple TV (420 points on a 1920-point
+// screen). The Mac has no system launch screen; its launch view alone
+// shows the logo while the account signs in.
+for (app, scale) in [("ios", 3), ("tvos", 2), ("macos", 3)] {
     let catalog = "\(apps)/\(app)/Televisor/Assets.xcassets"
     write(logo, "\(catalog)/Logo.imageset/logo.png")
     json([

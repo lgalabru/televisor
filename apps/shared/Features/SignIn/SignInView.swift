@@ -33,7 +33,9 @@ struct SignInView: View {
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
         }
+        #if os(iOS)
         .scrollDismissesKeyboard(.interactively)
+        #endif
         #endif
     }
 
@@ -83,10 +85,12 @@ struct SignInView: View {
                 .disabled(host.trimmingCharacters(in: .whitespaces).isEmpty || isSigningIn)
                 .buttonStyle(.glassProminent)
             }
-            #if os(iOS)
+            #if !os(tvOS)
             .textFieldStyle(.roundedBorder)
-            .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
+            #endif
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
             #endif
     }
 

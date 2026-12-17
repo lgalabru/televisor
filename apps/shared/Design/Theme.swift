@@ -3,7 +3,9 @@ import SwiftUI
 /// The palette and measurements every screen shares. tvOS sizes are
 /// points on a 1920 × 1080 canvas, after Apple's shelf metrics: posters
 /// about 250 wide, wide cards about 400, 40 to 50 between items. iPhone
-/// sizes follow the TV app on iOS: a poster row shows about three.
+/// sizes follow the TV app on iOS: a poster row shows about three. Mac
+/// sizes follow the TV app on macOS: a poster row in a default window
+/// shows about six, beside the sidebar.
 enum Theme {
     /// The landing page's "on air" red.
     static let accent = Color(red: 0.945, green: 0.169, blue: 0.208)
@@ -37,6 +39,28 @@ enum Theme {
     static let scoreSize: CGFloat = 40
     static let iconSize: CGFloat = 80
     static let textMaxWidth: CGFloat = 1050
+    #elseif os(macOS)
+    static let posterWidth: CGFloat = 164
+    static let posterHeight: CGFloat = 246
+    static let wideWidth: CGFloat = 300
+    static let wideHeight: CGFloat = 169
+    static let channelWidth: CGFloat = 216
+    static let channelHeight: CGFloat = 122
+    static let itemSpacing: CGFloat = 20
+    static let shelfSpacing: CGFloat = 34
+    static let cornerRadius: CGFloat = 10
+    static let contentInset: CGFloat = 36
+    static let bleed: CGFloat = 36
+    static let heroArtHeight: CGFloat = 620
+    static let heroMinHeight: CGFloat = 540
+    static let detailHeaderMinHeight: CGFloat = 540
+    static let displayTitleSize: CGFloat = 46
+    static let heroTitleSize: CGFloat = 44
+    static let pageTitleSize: CGFloat = 34
+    static let crestSize: CGFloat = 60
+    static let scoreSize: CGFloat = 26
+    static let iconSize: CGFloat = 52
+    static let textMaxWidth: CGFloat = 620
     #else
     static let posterWidth: CGFloat = 124
     static let posterHeight: CGFloat = 186
@@ -59,6 +83,14 @@ enum Theme {
     static let scoreSize: CGFloat = 22
     static let iconSize: CGFloat = 44
     static let textMaxWidth: CGFloat = 640
+    #endif
+
+    /// Shelf titles. The Mac's text styles run smaller than the TV's and
+    /// the phone's, so its titles step up one size to keep the hierarchy.
+    #if os(macOS)
+    static let shelfTitle = Font.title2
+    #else
+    static let shelfTitle = Font.title3
     #endif
 }
 
@@ -103,7 +135,7 @@ enum Format {
 
 extension View {
     /// Cards: on tvOS a borderless button, whose artwork takes the focus
-    /// highlight; on touch screens a plain one, so the label keeps its own
+    /// highlight; elsewhere a plain one, so the label keeps its own
     /// colours instead of the tint.
     @ViewBuilder
     func cardButtonStyle() -> some View {
@@ -115,7 +147,7 @@ extension View {
     }
 
     /// tvOS moves focus between sections as a whole (see `Shelf`); touch
-    /// screens have no focus to move.
+    /// screens and the Mac's pointer have no focus to move.
     @ViewBuilder
     func focusGroup() -> some View {
         #if os(tvOS)
@@ -124,7 +156,43 @@ extension View {
         self
         #endif
     }
+
+    /// The highlight on a card's artwork: the system's lift and sheen
+    /// under tvOS focus or an iPad pointer; on the Mac, a lift under the
+    /// pointer drawn here, since macOS has no hover effects.
+    @ViewBuilder
+    func cardHighlight() -> some View {
+        #if os(macOS)
+        modifier(PointerLift())
+        #else
+        hoverEffect(.highlight)
+        #endif
+    }
 }
+
+#if os(macOS)
+/// The Mac's card highlight: the art grows a little, casts a shadow and
+/// takes a thin bright rim, like a focused card on Apple TV.
+private struct PointerLift: ViewModifier {
+    @State private var isHovered = false
+
+    /// Large enough to read as "this one", small enough that neighbours
+    /// 20 points away are never covered.
+    private static let scale: CGFloat = 1.045
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
+                    .strokeBorder(.white.opacity(isHovered ? 0.35 : 0), lineWidth: 1)
+            }
+            .scaleEffect(isHovered ? Self.scale : 1)
+            .shadow(color: .black.opacity(isHovered ? 0.55 : 0), radius: 18, y: 10)
+            .animation(.snappy(duration: 0.2), value: isHovered)
+            .onHover { isHovered = $0 }
+    }
+}
+#endif
 
 /// The name, with the "on air" light.
 struct Wordmark: View {
@@ -143,9 +211,9 @@ struct Wordmark: View {
     }
 }
 
-/// A row that brightens and lifts slightly under focus (tvOS) or press
-/// (touch). Lighter than the system's white platter, so a long list of
-/// rows stays calm.
+/// A row that brightens and lifts slightly under focus (tvOS), the
+/// pointer (Mac) or press (touch). Lighter than the system's white
+/// platter, so a long list of rows stays calm.
 struct GuideButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         StyledRow(configuration: configuration)
@@ -154,9 +222,10 @@ struct GuideButtonStyle: ButtonStyle {
     private struct StyledRow: View {
         let configuration: Configuration
         @Environment(\.isFocused) private var isFocused
+        @State private var isHovered = false
 
         var body: some View {
-            let isLit = isFocused || configuration.isPressed
+            let isLit = isFocused || isHovered || configuration.isPressed
             configuration.label
                 .foregroundStyle(isLit ? Theme.ink : Theme.ink.opacity(0.78))
                 .background(
@@ -168,6 +237,9 @@ struct GuideButtonStyle: ButtonStyle {
                 .animation(.easeOut(duration: 0.18), value: isFocused)
                 .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
                 .contentShape(Rectangle())
+                #if os(macOS)
+                .onHover { isHovered = $0 }
+                #endif
         }
     }
 }

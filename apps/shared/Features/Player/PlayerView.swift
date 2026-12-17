@@ -2,7 +2,8 @@ import AVKit
 import SwiftUI
 
 /// Full-screen playback in the system player, so the remote and touch
-/// gestures work the way they do everywhere else on the device.
+/// gestures work the way they do everywhere else on the device. On the
+/// Mac it fills the window, which the viewer can take full screen.
 struct PlayerView: View {
     let controller: any PlaybackController
     @Environment(AppModel.self) private var model
@@ -13,6 +14,9 @@ struct PlayerView: View {
             if let system = controller as? PlayerController {
                 SystemPlayer(controller: system)
                     .ignoresSafeArea()
+                    #if os(macOS)
+                    .modifier(WindowPlayerChrome(title: system.session.request) { model.stopPlayback() })
+                    #endif
             } else if let vlc = controller as? VLCPlayerController {
                 VLCPlayerScreen(controller: vlc) { model.stopPlayback() }
             }
@@ -62,7 +66,11 @@ enum PlayerPresentation: Equatable {
 @MainActor
 final class PlayerController: NSObject, PlaybackController {
     let player: AVPlayer
+    #if os(macOS)
+    let playerView = AVPlayerView()
+    #else
     let viewController = AVPlayerViewController()
+    #endif
     let session: PlaybackSession
     /// Picture in Picture started (true) or stopped (false).
     var onPictureInPicture: ((Bool) -> Void)?
@@ -80,7 +88,9 @@ final class PlayerController: NSObject, PlaybackController {
         self.session = session
         self.positions = positions
         let item = AVPlayerItem(url: session.url)
+        #if !os(macOS)
         item.externalMetadata = Self.metadata(for: session.request)
+        #endif
         // No cap on the buffer: panels deliver in bursts, and a small fixed
         // cushion (6 s, before) ran dry between them and stalled. Zero lets
         // AVFoundation size it from the network, as Apple's apps do.
@@ -93,7 +103,15 @@ final class PlayerController: NSObject, PlaybackController {
         // sends the rendered video instead.
         player.allowsExternalPlayback = !session.isRemuxed
         super.init()
+        #if os(macOS)
+        playerView.player = player
+        playerView.controlsStyle = .floating
+        playerView.allowsPictureInPicturePlayback = true
+        playerView.showsFullScreenToggleButton = true
+        playerView.pictureInPictureDelegate = self
+        #else
         viewController.player = player
+        #endif
         #if os(iOS)
         viewController.allowsPictureInPicturePlayback = true
         viewController.canStartPictureInPictureAutomaticallyFromInline = true
@@ -110,7 +128,9 @@ final class PlayerController: NSObject, PlaybackController {
             }
         }
         player.play()
+        #if !os(macOS)
         Task { await self.loadArtwork() }
+        #endif
     }
 
     /// Ends when the title finishes or fails.
@@ -154,6 +174,21 @@ final class PlayerController: NSObject, PlaybackController {
         player.replaceCurrentItem(with: nil)
     }
 
+    func togglePlayPause() {
+        if player.timeControlStatus == .paused {
+            player.play()
+        } else {
+            player.pause()
+        }
+    }
+
+    func skip(seconds delta: Int32) {
+        guard !session.isLive else { return }
+        let target = CMTimeAdd(player.currentTime(), CMTime(seconds: Double(delta), preferredTimescale: 600))
+        // Past the end, AVFoundation stops at the end on its own.
+        player.seek(to: CMTimeMaximum(target, .zero))
+    }
+
     private func savePosition() {
         guard !session.isLive, let item = player.currentItem else { return }
         let duration = item.duration.seconds
@@ -162,6 +197,9 @@ final class PlayerController: NSObject, PlaybackController {
         positions.record(session.request.kind, session.request.id, seconds: seconds, duration: duration)
     }
 
+    #if !os(macOS)
+    // The info panel these feed exists on iOS and tvOS only; the Mac's
+    // floating controls show no metadata.
     private func loadArtwork() async {
         guard let image = session.request.image, let url = URL(string: image),
               let data = await ImagePipeline.shared.data(for: url)
@@ -192,6 +230,7 @@ final class PlayerController: NSObject, PlaybackController {
         add(.commonIdentifierDescription, request.summary)
         return items
     }
+    #endif
 
     /// AVFoundation's errors name codecs and OSStatus codes; say what it
     /// means for the viewer instead.
@@ -241,6 +280,114 @@ extension PlayerController: AVPlayerViewControllerDelegate {
 }
 #endif
 
+#if os(macOS)
+extension PlayerController: AVPlayerViewPictureInPictureDelegate {
+    // The app hides its own player while the floating window plays (see
+    // AppModel), so the view must not try to close anything itself.
+    nonisolated func playerViewShouldAutomaticallyDismissAtPicture(inPictureStart playerView: AVPlayerView) -> Bool {
+        false
+    }
+
+    nonisolated func playerViewWillStartPicture(inPicture playerView: AVPlayerView) {
+        MainActor.assumeIsolated { onPictureInPicture?(true) }
+    }
+
+    nonisolated func playerViewDidStopPicture(inPicture playerView: AVPlayerView) {
+        MainActor.assumeIsolated { onPictureInPicture?(false) }
+    }
+
+    nonisolated func playerView(
+        _ playerView: AVPlayerView,
+        restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
+    ) {
+        MainActor.assumeIsolated { onRestore?() }
+        completionHandler(true)
+    }
+}
+
+/// The controller's long-lived AVPlayerView, placed in SwiftUI. Reusing
+/// one instance is what lets Picture in Picture outlive the screen that
+/// started it.
+private struct SystemPlayer: NSViewRepresentable {
+    let controller: PlayerController
+
+    func makeNSView(context: Context) -> AVPlayerView {
+        controller.playerView
+    }
+
+    func updateNSView(_ view: AVPlayerView, context: Context) {}
+}
+
+/// The title and a way back over the Mac's in-window player, shown while
+/// the pointer moves and fading with AVKit's own controls. The window has
+/// no Menu button or swipe to leave the player, so it needs its own.
+private struct WindowPlayerChrome: ViewModifier {
+    let title: PlayRequest
+    let onClose: () -> Void
+    @State private var isShown = true
+    @State private var hideTask: Task<Void, Never>?
+
+    /// About as long as AVKit's floating controls stay up.
+    private static let timeout: Duration = .seconds(3)
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .topLeading) {
+                if isShown {
+                    header.transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.25), value: isShown)
+            .onContinuousHover { phase in
+                switch phase {
+                case .active: show()
+                case .ended: hide()
+                }
+            }
+            .onAppear(perform: show)
+    }
+
+    private var header: some View {
+        HStack(spacing: 14) {
+            Button(action: onClose) {
+                Image(systemName: "chevron.backward")
+                    .font(.title3.weight(.semibold))
+                    .frame(width: 32, height: 32)
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .accessibilityLabel("Close Player")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(DisplayTitle(title.name, library: title.kind == .live ? .live : .movies).text)
+                    .font(.headline)
+                    .lineLimit(1)
+                if let subtitle = title.subtitle {
+                    Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .shadow(color: .black.opacity(0.6), radius: 8)
+        }
+        .foregroundStyle(.white)
+        // Clear of the window's traffic lights.
+        .padding(.top, 44)
+        .padding(.leading, 20)
+    }
+
+    private func show() {
+        isShown = true
+        hideTask?.cancel()
+        hideTask = Task {
+            try? await Task.sleep(for: Self.timeout)
+            if !Task.isCancelled { isShown = false }
+        }
+    }
+
+    private func hide() {
+        hideTask?.cancel()
+        isShown = false
+    }
+}
+#else
 /// The controller's long-lived AVPlayerViewController, placed in SwiftUI.
 /// Reusing one instance is what lets Picture in Picture outlive the screen
 /// that started it.
@@ -253,3 +400,4 @@ private struct SystemPlayer: UIViewControllerRepresentable {
 
     func updateUIViewController(_ viewController: AVPlayerViewController, context: Context) {}
 }
+#endif

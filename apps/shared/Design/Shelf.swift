@@ -10,7 +10,7 @@ struct Shelf<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: shelfTitleSpacing) {
             Text(title)
-                .font(.title3)
+                .font(Theme.shelfTitle)
                 .fontWeight(.semibold)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, Theme.contentInset)
@@ -24,6 +24,9 @@ struct Shelf<Content: View>: View {
             }
             .scrollClipDisabled()
             .scrollIndicators(.hidden)
+            #if os(macOS)
+            .modifier(ShelfPaging())
+            #endif
         }
         .focusGroup()
     }
@@ -32,9 +35,84 @@ struct Shelf<Content: View>: View {
 #if os(tvOS)
 private let shelfTitleSpacing: CGFloat = 20
 private let liftRoom: CGFloat = 24
+#elseif os(macOS)
+private let shelfTitleSpacing: CGFloat = 10
+private let liftRoom: CGFloat = 14
 #else
 private let shelfTitleSpacing: CGFloat = 8
 private let liftRoom: CGFloat = 6
+#endif
+
+#if os(macOS)
+/// Arrows at both ends of a shelf, shown while the pointer is over it, as
+/// in the TV app on the Mac: a mouse wheel scrolls only vertically, so
+/// without them a row would be stuck at its first screen.
+private struct ShelfPaging: ViewModifier {
+    @State private var position = ScrollPosition(edge: .leading)
+    @State private var geometry = Geometry(offset: 0, contentWidth: 0, visibleWidth: 0)
+    @State private var isHovered = false
+
+    private struct Geometry: Equatable {
+        let offset: CGFloat
+        let contentWidth: CGFloat
+        let visibleWidth: CGFloat
+
+        var offsetMax: CGFloat { max(contentWidth - visibleWidth, 0) }
+    }
+
+    /// Share of the visible width one click moves: the last card or two
+    /// stay on screen, so the viewer keeps their place.
+    private static let pageShare: CGFloat = 0.8
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: Geometry.self) { scroll in
+                Geometry(
+                    offset: scroll.contentOffset.x,
+                    contentWidth: scroll.contentSize.width,
+                    visibleWidth: scroll.containerSize.width
+                )
+            } action: { _, new in
+                geometry = new
+            }
+            .overlay(alignment: .leading) {
+                arrow("chevron.left", label: "Previous", isShown: geometry.offset > 1, direction: -1)
+            }
+            .overlay(alignment: .trailing) {
+                arrow("chevron.right", label: "Next", isShown: geometry.offset < geometry.offsetMax - 1, direction: 1)
+            }
+            .onHover { isHovered = $0 }
+            .animation(.easeOut(duration: 0.15), value: isHovered)
+    }
+
+    @ViewBuilder
+    private func arrow(_ symbol: String, label: String, isShown: Bool, direction: CGFloat) -> some View {
+        if isHovered && isShown {
+            Button {
+                page(direction)
+            } label: {
+                Image(systemName: symbol)
+                    .font(.title2.weight(.semibold))
+                    .frame(width: 40, height: 40)
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .accessibilityLabel(label)
+            .padding(.horizontal, 8)
+            .transition(.opacity)
+        }
+    }
+
+    private func page(_ direction: CGFloat) {
+        assert(direction == 1 || direction == -1, "a page is one step either way")
+        let target = geometry.offset + direction * geometry.visibleWidth * Self.pageShare
+        let clamped = min(max(target, 0), geometry.offsetMax)
+        withAnimation(.smooth(duration: 0.45)) {
+            position.scrollTo(x: clamped)
+        }
+    }
+}
 #endif
 
 /// A shelf with the same artwork and caption slots as its loaded cards.

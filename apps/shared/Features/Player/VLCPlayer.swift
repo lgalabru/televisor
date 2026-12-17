@@ -1,6 +1,9 @@
 import SwiftUI
 #if os(tvOS)
 @preconcurrency import TVVLCKit
+#elseif os(macOS)
+import AppKit
+@preconcurrency import VLCKit
 #else
 @preconcurrency import MobileVLCKit
 #endif
@@ -14,7 +17,7 @@ import SwiftUI
 final class VLCPlayerController: NSObject, PlaybackController {
     let session: PlaybackSession
     /// VLC draws the video into this view.
-    @ObservationIgnored let videoView = UIView()
+    @ObservationIgnored let videoView = PlatformView()
     private(set) var isPlaying = false
     private(set) var isBuffering = true
     private(set) var seconds: Double = 0
@@ -48,7 +51,12 @@ final class VLCPlayerController: NSObject, PlaybackController {
         self.session = session
         self.positions = positions
         super.init()
+        #if os(macOS)
+        videoView.wantsLayer = true
+        videoView.layer?.backgroundColor = .black
+        #else
         videoView.backgroundColor = .black
+        #endif
         let media = VLCMedia(url: session.url)
         let caching = session.isLive ? Self.liveCachingMs : Self.vodCachingMs
         media.addOption(":network-caching=\(caching)")
@@ -179,12 +187,21 @@ extension VLCPlayerController: VLCMediaPlayerDelegate {
 }
 
 /// VLC's video surface in SwiftUI.
+#if os(macOS)
+private struct VLCVideoSurface: NSViewRepresentable {
+    let controller: VLCPlayerController
+
+    func makeNSView(context: Context) -> NSView { controller.videoView }
+    func updateNSView(_ view: NSView, context: Context) {}
+}
+#else
 private struct VLCVideoSurface: UIViewRepresentable {
     let controller: VLCPlayerController
 
     func makeUIView(context: Context) -> UIView { controller.videoView }
     func updateUIView(_ view: UIView, context: Context) {}
 }
+#endif
 
 /// The VLC player with its controls. The controls show on any input and
 /// fade after a few seconds, like the system player's.
@@ -263,6 +280,14 @@ struct VLCPlayerScreen: View {
                 onClose()
             }
         }
+        #elseif os(macOS)
+        // The pointer brings the controls back, as in AVKit; a double
+        // click takes the window full screen, as in QuickTime Player. The
+        // keys are the Playback menu's (see TelevisorCommands).
+        .onContinuousHover { phase in
+            if case .active = phase { showControls() }
+        }
+        .onTapGesture(count: 2) { NSApp.keyWindow?.toggleFullScreen(nil) }
         #else
         .onTapGesture { areControlsVisible ? (areControlsVisible = false) : showControls() }
         .persistentSystemOverlays(.hidden)
@@ -275,6 +300,11 @@ struct VLCPlayerScreen: View {
                 #if os(iOS)
                 Button(action: onClose) { Image(systemName: "xmark") }
                     .buttonStyle(.glass)
+                #elseif os(macOS)
+                Button(action: onClose) { Image(systemName: "chevron.backward") }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .accessibilityLabel("Close Player")
                 #endif
                 VStack(alignment: .leading, spacing: 2) {
                     Text(DisplayTitle(controller.session.request.name, library: .movies).text)
@@ -320,6 +350,10 @@ struct VLCPlayerScreen: View {
             }
         }
         .padding(Theme.contentInset + 16)
+        #if os(macOS)
+        // Clear of the window's traffic lights.
+        .padding(.top, 20)
+        #endif
         .background {
             LinearGradient(
                 colors: [.black.opacity(0.7), .clear, .clear, .black.opacity(0.7)],
@@ -390,7 +424,8 @@ struct VLCPlayerScreen: View {
 }
 
 /// Elapsed and remaining time around a progress bar. Dragging it seeks on
-/// touch screens; on tvOS, left and right skip instead.
+/// touch screens and with the Mac's pointer; on tvOS, left and right skip
+/// instead.
 private struct Scrubber: View {
     let controller: VLCPlayerController
     let onChange: () -> Void
@@ -404,7 +439,7 @@ private struct Scrubber: View {
                 ProgressBar(progress: fraction)
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
-                    #if os(iOS)
+                    #if !os(tvOS)
                     .gesture(
                         DragGesture(minimumDistance: 0)
                             .onChanged { value in

@@ -22,7 +22,7 @@ struct SettingsView: View {
             }
     }
 
-    #if os(iOS)
+    #if !os(tvOS)
     private var content: some View {
         Form {
             if case .signedIn(let overview) = model.phase {
@@ -43,6 +43,7 @@ struct SettingsView: View {
                 LabeledContent("Version", value: versionLine)
             }
         }
+        .formStyle(.grouped)
         .navigationTitle("Settings")
     }
     #else
@@ -92,7 +93,7 @@ struct SettingsView: View {
                 if isRefreshing { ProgressView() }
             }
         }
-        .disabled(isRefreshing)
+        .disabled(isRefreshing || !isSignedIn)
     }
 
     private var signOutButton: some View {
@@ -102,6 +103,13 @@ struct SettingsView: View {
             Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .disabled(!isSignedIn)
+    }
+
+    /// The Mac's Settings window opens at any time, signed in or not.
+    private var isSignedIn: Bool {
+        if case .signedIn = model.phase { return true }
+        return false
     }
 
     /// Which region's channels come first in Live TV, on Home, and among a

@@ -19,3 +19,4 @@ Status: proposed | accepted (YYYY-MM-DD) | superseded by NNNN | rejected
 | ADR | Decision | Status |
 |---|---|---|
 | [0001](0001-remux-matroska-to-hls-on-device.md) | Play Matroska in the system player by remuxing it to HLS on the device | accepted |
+| [0002](0002-mac-app-shares-the-swiftui-tree.md) | Build the Mac app from the same SwiftUI tree as the iPhone and Apple TV apps | accepted |

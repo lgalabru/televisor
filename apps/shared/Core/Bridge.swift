@@ -170,7 +170,7 @@ struct BridgeError: Error, Decodable, Sendable, Equatable {
         case .paymentRequired: "This provider requires a payment before it will stream."
         case .liveOnly: "This account only includes live channels."
         case .notFound: "This title was removed by your provider."
-        case .storage: "Apple TV couldn’t save data. Free up space and try again."
+        case .storage: "Televisor couldn’t save data. Free up space and try again."
         case .notSignedIn: "Sign in again to continue."
         case .invalidRequest: message
         case .unsupported: message

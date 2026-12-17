@@ -64,7 +64,7 @@ struct GameLabel: View {
             }
             .frame(width: Theme.wideWidth, height: Theme.wideHeight)
             .cardShape()
-            .hoverEffect(.highlight)
+            .cardHighlight()
             VStack(alignment: .leading, spacing: 4) {
                 Text(game.title).font(.callout).fontWeight(.medium).lineLimit(1)
                 Text("\(game.channels.count) \(game.channels.count == 1 ? "feed" : "feeds")")

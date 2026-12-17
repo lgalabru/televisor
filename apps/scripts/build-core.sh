@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build the Rust bridge (crates/ffi) for the platform Xcode is building, as
 # a static library the app links. Run by the "Build Rust core" phase of
-# both apps (apps/tvos, apps/ios).
+# every app (apps/tvos, apps/ios, apps/macos).
 #
 # Cargo runs with a clean environment: Xcode exports SDKROOT and friends for
 # tvOS, and those break the macOS build scripts and proc macros cargo
@@ -16,6 +16,7 @@ case "$PLATFORM_NAME" in
   appletvsimulator) target=aarch64-apple-tvos-sim ;;
   iphoneos) target=aarch64-apple-ios ;;
   iphonesimulator) target=aarch64-apple-ios-sim ;;
+  macosx) target=aarch64-apple-darwin ;;
   *) echo "error: unsupported platform '$PLATFORM_NAME'" >&2; exit 1 ;;
 esac
 # Every Apple TV and iPhone we support, and every Apple silicon Mac, is
@@ -35,6 +36,7 @@ env -i \
   ${DEVELOPER_DIR:+DEVELOPER_DIR="$DEVELOPER_DIR"} \
   ${TVOS_DEPLOYMENT_TARGET:+TVOS_DEPLOYMENT_TARGET="$TVOS_DEPLOYMENT_TARGET"} \
   ${IPHONEOS_DEPLOYMENT_TARGET:+IPHONEOS_DEPLOYMENT_TARGET="$IPHONEOS_DEPLOYMENT_TARGET"} \
+  ${MACOSX_DEPLOYMENT_TARGET:+MACOSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET"} \
   cargo build \
     --manifest-path "$repo_root/Cargo.toml" \
     --package televisor-ffi --lib \

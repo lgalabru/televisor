@@ -1,7 +1,6 @@
 import CryptoKit
 import ImageIO
 import SwiftUI
-import UIKit
 
 /// Every poster, logo, still and crest the apps show, cached on disk and in
 /// memory.
@@ -30,11 +29,15 @@ actor ImagePipeline {
     private static let downloadsMax = 6
     #if os(tvOS)
     private static let memoryBytesMax = 128 * 1024 * 1024
+    #elseif os(macOS)
+    /// A Mac window shows two to three times the cards of a TV screen,
+    /// and Macs have the memory for it.
+    private static let memoryBytesMax = 256 * 1024 * 1024
     #else
     private static let memoryBytesMax = 64 * 1024 * 1024
     #endif
 
-    private let memory = NSCache<NSString, UIImage>()
+    private let memory = NSCache<NSString, PlatformImage>()
     private let directory: URL?
     private let session: URLSession
     private var inFlight: [URL: Task<Data?, Never>] = [:]
@@ -59,16 +62,19 @@ actor ImagePipeline {
 
     /// The image at `url`, decoded to fit `pixels` on its longer side.
     /// Nil when it can't be fetched or isn't an image.
-    func image(for url: URL, pixels: Int) async -> UIImage? {
+    func image(for url: URL, pixels: Int) async -> PlatformImage? {
         precondition(pixels > 0, "callers ask for a visible size")
         let key = "\(url.absoluteString)#\(pixels)" as NSString
         if let cached = memory.object(forKey: key) {
             return cached
         }
-        guard let data = await data(for: url), let image = Self.decode(data, pixels: pixels) else {
+        guard let data = await data(for: url), let bitmap = Self.decode(data, pixels: pixels) else {
             return nil
         }
-        let cost = Int(image.size.width * image.size.height * image.scale * image.scale * 4)
+        assert(max(bitmap.width, bitmap.height) <= pixels, "ImageIO never upscales a thumbnail")
+        // Four bytes per pixel, as decoded.
+        let cost = bitmap.width * bitmap.height * 4
+        let image = PlatformImage.decoded(bitmap)
         memory.setObject(image, forKey: key, cost: cost)
         return image
     }
@@ -179,7 +185,7 @@ actor ImagePipeline {
 
     /// Decode straight to the drawn size: ImageIO never inflates the full
     /// image, so a 3000-pixel poster costs a 600-pixel poster's memory.
-    private static func decode(_ data: Data, pixels: Int) -> UIImage? {
+    private static func decode(_ data: Data, pixels: Int) -> CGImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -187,10 +193,7 @@ actor ImagePipeline {
             kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceThumbnailMaxPixelSize: pixels,
         ]
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
-            return nil
-        }
-        return UIImage(cgImage: image)
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 }
 
@@ -201,7 +204,7 @@ struct CachedImage<Content: View, Placeholder: View>: View {
     @ViewBuilder let placeholder: () -> Placeholder
 
     @Environment(\.displayScale) private var displayScale
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
 
     /// Sizes are rounded up to this many pixels, so a poster seen at
     /// nearby sizes decodes once.
@@ -212,7 +215,7 @@ struct CachedImage<Content: View, Placeholder: View>: View {
             let pixels = bucket(max(proxy.size.width, proxy.size.height) * displayScale)
             Group {
                 if let image {
-                    content(Image(uiImage: image))
+                    content(Image(platformImage: image))
                         .transition(.opacity)
                 } else {
                     placeholder()

@@ -13,14 +13,13 @@ enum Televisor {
         struct Params: Encodable, Sendable {
             let accountName, host, username, password, cacheDir, statePath: String
         }
-        let storage = try Storage.directory()
         return try await Bridge.call(.open, Params(
             accountName: credentials.accountName,
             host: credentials.host,
             username: credentials.username,
             password: credentials.password,
-            cacheDir: storage.appending(path: "catalog").path(percentEncoded: false),
-            statePath: storage.appending(path: "state.toml").path(percentEncoded: false)
+            cacheDir: try Storage.directory().appending(path: "catalog").path(percentEncoded: false),
+            statePath: try Storage.stateDirectory().appending(path: "state.toml").path(percentEncoded: false)
         ))
     }
 
@@ -152,12 +151,29 @@ enum Televisor {
 /// the system may purge it under pressure. Catalogs refetch on their own;
 /// favorites and history could be lost, which is acceptable for a cache of
 /// what the panel already knows.
+///
+/// The Mac has durable storage, so there favorites and history live in
+/// Application Support and only refetchable data sits in Caches.
 enum Storage {
+    /// Catalogs and artwork: anything the panel can give again.
     static func directory() throws -> URL {
-        let caches = try FileManager.default.url(
-            for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+        try televisor(in: .cachesDirectory)
+    }
+
+    /// Favorites and history.
+    static func stateDirectory() throws -> URL {
+        #if os(macOS)
+        try televisor(in: .applicationSupportDirectory)
+        #else
+        try directory()
+        #endif
+    }
+
+    private static func televisor(in base: FileManager.SearchPathDirectory) throws -> URL {
+        let parent = try FileManager.default.url(
+            for: base, in: .userDomainMask, appropriateFor: nil, create: true
         )
-        let directory = caches.appending(path: "televisor", directoryHint: .isDirectory)
+        let directory = parent.appending(path: "televisor", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory
     }

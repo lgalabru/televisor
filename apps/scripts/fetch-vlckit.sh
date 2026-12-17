@@ -1,6 +1,6 @@
 #!/bin/bash
 # Fetch VLCKit, the player for what AVFoundation can't open (MKV, AVI,
-# odd MPEG-TS), into apps/vendor/ for both apps to link.
+# odd MPEG-TS), into apps/vendor/ for the apps to link.
 #
 # The builds are VideoLAN's own, pinned by version and SHA-256. They are
 # hundreds of megabytes with 32-bit and Intel slices nobody here runs, so
@@ -13,6 +13,7 @@ base="https://download.videolan.org/pub/cocoapods/prod"
 packages=(
   "MobileVLCKit 0d04059906962ddc9a7bd1ebaa12e1f9ae85eb2466116a97a2f46886dd27a0a9"
   "TVVLCKit b5f90c226ed54d9dc1c03901c60dc7749b74a53caace2c3047e4c0b7a063e46c"
+  "VLCKit 019afdae4e2e2d0f3ac325fac8f7ba0af25dca70b9d157df7d60db88e0be8e5d"
 )
 
 vendor="$(cd "$(dirname "$0")/.." && pwd)/vendor"
@@ -45,7 +46,9 @@ for package in "${packages[@]}"; do
       # Old releases carry bitcode, which current Xcode refuses to sign.
       xcrun bitcode_strip -r "$binary" -o "$binary.stripped" && mv "$binary.stripped" "$binary"
     fi
-  done < <(find "$framework" -path "*.framework/$name" -type f)
+  # iOS and tvOS frameworks hold the binary at the top; macOS ones under
+  # Versions/A, with a symlink at the top that -type f skips.
+  done < <(find "$framework" -type f -name "$name" -path "*.framework/*")
 
   # Debug symbols are 90 percent of the download and only symbolicate
   # crashes inside VLC; drop them and the manifest entries naming them.

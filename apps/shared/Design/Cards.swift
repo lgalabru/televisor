@@ -19,7 +19,7 @@ struct PosterLabel: View {
                 .frame(width: Theme.posterWidth, height: Theme.posterHeight)
                 .overlay(alignment: .bottom) { ProgressOverlay(progress: progress) }
                 .cardShape()
-                .hoverEffect(.highlight)
+                .cardHighlight()
             Caption(title: title, detail: caption, width: Theme.posterWidth)
         }
     }
@@ -39,7 +39,7 @@ struct WideLabel: View {
                 .frame(width: Theme.wideWidth, height: Theme.wideHeight)
                 .overlay(alignment: .bottom) { ProgressOverlay(progress: progress) }
                 .cardShape()
-                .hoverEffect(.highlight)
+                .cardHighlight()
             Caption(title: title, detail: caption, width: Theme.wideWidth)
         }
     }
@@ -56,7 +56,7 @@ struct ChannelLabel: View {
             Artwork(url: image, title: name, isLogo: true)
                 .frame(width: Theme.channelWidth, height: Theme.channelHeight)
                 .cardShape()
-                .hoverEffect(.highlight)
+                .cardHighlight()
             Caption(title: name, detail: detail, width: Theme.channelWidth)
         }
     }
@@ -80,7 +80,7 @@ struct SeeAllLabel: View {
         )
         .background(Theme.raised)
         .cardShape()
-        .hoverEffect(.highlight)
+        .cardHighlight()
     }
 }
 
